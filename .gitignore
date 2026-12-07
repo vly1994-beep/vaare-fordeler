@@ -1,0 +1,19 @@
+# Hemmeligheter og personlige filer – skal aldri publiseres
+github-recovery-codes.txt
+*recovery*
+*.env
+.env*
+*.pem
+*.key
+
+# Eksporterte data fra appen
+vaare-fordeler-*.json
+
+# Lokale verktøyinnstillinger
+.claude/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Fordelskatalogen ligger i Supabase bak innlogging – kildefilen holdes privat
+private/

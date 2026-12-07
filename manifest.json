@@ -1,0 +1,17 @@
+{
+  "name": "Våre fordeler",
+  "short_name": "Fordeler",
+  "description": "Medlemsfordeler, avtaler og sparepotensial for husstanden",
+  "lang": "nb",
+  "start_url": "./#hjem",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f6",
+  "theme_color": "#0f6e6e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
