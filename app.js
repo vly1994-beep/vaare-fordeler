@@ -183,12 +183,13 @@ let CATALOG = (() => { try { return JSON.parse(localStorage.getItem(CATALOG_KEY)
 async function refreshCatalog() {
   try {
     const row = await Sync.fetchCatalog();
-    if (!row?.data?.orgs) return;
+    if (!row?.data?.orgs) return Sync.user ? 'Fant ingen fordeler – er kontoen med i en husstand?' : 'Ikke innlogget';
     const changed = JSON.stringify(row.data) !== JSON.stringify(CATALOG);
     CATALOG = row.data;
     localStorage.setItem(CATALOG_KEY, JSON.stringify(CATALOG));
     if (changed) refreshFromRemote();
-  } catch { /* beholder katalogen som er lagret på enheten */ }
+    return null;
+  } catch (e) { return e?.message || 'Ukjent feil'; /* beholder katalogen som er lagret på enheten */ }
 }
 function clearCatalog() { CATALOG = EMPTY_CATALOG; localStorage.removeItem(CATALOG_KEY); }
 const catalogDate = () => CATALOG.updated ? fmtDate(CATALOG.updated) : 'ikke hentet ennå';
@@ -490,6 +491,11 @@ VIEWS.hjem = function () {
       ${warn.map((w) => `<a class="li" href="${w.href}"><span class="ico ${w.info ? '' : 'warn'}">${ic(w.i)}</span>
         <span class="grow"><b>${h(w.title)}</b><small>${h(w.text)}</small></span>${ic('chevR', 18).replace('class="ic"', 'class="ic chev"')}</a>`).join('')}</div>` : ''}
 
+    ${CATALOG.orgs.length && !state.memberships.length ? `<div class="sec"><h2>Hvor er dere medlem?</h2></div>
+      <p class="hint" style="margin-top:0">Trykk på foreningene dere er med i, så vises fordelene deres her.</p>
+      <div class="list">${CATALOG.orgs.map((o) => `<button class="li" data-act="joinOrg" data-id="${o.id}"><span class="ico">${ic('plus')}</span>
+        <span class="grow"><b>${h(o.name)}</b><small>${o.benefits.length} fordeler</small></span>${chev()}</button>`).join('')}</div>` : ''}
+
     ${memberOrgs.length && benefits.length ? `<div class="sec"><h2>Fordeler dere har</h2><a href="#fordeler">Se alle ${benefits.length}</a></div>
       <div class="list">${memberOrgs.map((o) => {
         const cnt = benefits.filter((b) => b.orgId === o.id).length;
@@ -520,8 +526,9 @@ VIEWS.hjem = function () {
     </div>
   `;
   ui.acts.search = () => { ui.focusSearch = true; location.hash = '#fordeler'; };
+  ui.acts.joinOrg = (el) => { if (!membership(el.dataset.id)) { state.memberships.push({ orgId: el.dataset.id, personIds: [], fee: null, memberNos: {} }); save(); } location.hash = '#forening/' + el.dataset.id; };
   ui.acts.seeOrg = (el) => { ui.org = el.dataset.id; ui.filter = 'alle'; ui.q = ''; location.hash = '#fordeler'; };
-  ui.acts.reloadCat = async () => { await refreshCatalog(); if (!CATALOG.orgs.length) toast('Fant fortsatt ikke fordelene'); else VIEWS.hjem(); };
+  ui.acts.reloadCat = async () => { const err = await refreshCatalog(); if (err || !CATALOG.orgs.length) toast('Kunne ikke hente fordeler: ' + (err || 'tom katalog')); else VIEWS.hjem(); };
   ui.acts.dismiss = (el) => {
     const ag = state.agreements.find((a) => a.id === el.dataset.ag);
     (ag.dismissed ||= []).push(el.dataset.key); save(); VIEWS.hjem();
@@ -571,7 +578,7 @@ VIEWS.fordeler = function () {
   if (ui.focusSearch) { ui.focusSearch = false; setTimeout(() => inp.focus(), 50); }
   ui.acts.filter = (el) => { ui.filter = el.dataset.k; VIEWS.fordeler(); };
   ui.acts.org = (el) => { ui.org = el.dataset.k; VIEWS.fordeler(); };
-  ui.acts.reloadCat = async () => { await refreshCatalog(); if (!CATALOG.orgs.length) toast('Fant fortsatt ikke fordelene'); else VIEWS.fordeler(); };
+  ui.acts.reloadCat = async () => { const err = await refreshCatalog(); if (err || !CATALOG.orgs.length) toast('Kunne ikke hente fordeler: ' + (err || 'tom katalog')); else VIEWS.fordeler(); };
   renderList();
 };
 
@@ -979,6 +986,8 @@ VIEWS.innstillinger = function () {
     <div class="list">
       <a class="li" href="#konto"><span class="ico">${ic('users')}</span>
         <span class="grow"><b>${Sync.user ? h(Sync.user.email) : 'Logg inn'}</b><small id="syncLine">${h(Sync.user ? syncStatusText() : 'Del oversikten med samboer')}</small></span>${chev()}</a>
+      <button class="li" data-act="reloadCatSet"><span class="ico">${ic('idcard')}</span>
+        <span class="grow"><b>Fordelskatalog</b><small>${CATALOG.orgs.length ? `${CATALOG.orgs.length} foreninger · oppdatert ${catalogDate()}` : 'Ikke lastet'} · trykk for å hente på nytt</small></span></button>
     </div>
 
     <div class="sec"><h2>Data</h2></div>
@@ -1014,6 +1023,11 @@ VIEWS.innstillinger = function () {
     } catch { toast('Kunne ikke lese filen'); }
   });
   ui.acts.packs = () => { state.packsDone = {}; save(); toast('Spørsmålene vises på Hjem'); };
+  ui.acts.reloadCatSet = async () => {
+    const err = await refreshCatalog();
+    toast(err ? 'Kunne ikke hente fordeler: ' + err : `Hentet ${CATALOG.orgs.length} foreninger`);
+    VIEWS.innstillinger();
+  };
   ui.acts.reset = () => {
     if (!confirm('Slette alle data på denne enheten? Dette kan ikke angres.')) return;
     state = defaultState(); save(); location.hash = '#start';
