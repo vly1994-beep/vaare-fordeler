@@ -443,10 +443,22 @@ VIEWS.hjem = function () {
   const sugg = state.agreements.map((ag) => ({ ag, a: analyse(ag) })).filter((x) => x.a.best).sort((x, y) => y.a.bestAny - x.a.bestAny);
   const packs = Object.entries(PACKS).filter(([k]) => !state.packsDone[k]);
   const n = names();
+  const benefits = availableBenefits();
+  const memberOrgs = state.memberships.map((m) => orgById(m.orgId)).filter(Boolean);
+  const rel = relevantBenefitIds();
+  // Fordeler med konkrete tall (prosent, kroner, øre) – de som passer avtalene deres først
+  const highlights = benefits.filter((b) => /\d/.test(b.value))
+    .sort((a, b) => (rel.has(b.id) - rel.has(a.id)) || ((b.estimate ? 1 : 0) - (a.estimate ? 1 : 0)))
+    .slice(0, 6);
 
   $view.innerHTML = `
     ${n.length ? `<p class="greet">Hei, ${h(n.join(' og '))}</p>` : ''}
     <button class="searchbox" data-act="search">${ic('search', 20)} Har vi rabatt på …?</button>
+
+    ${!CATALOG.orgs.length ? `<div class="card" style="border:1px solid var(--warn)">
+      <div class="head"><span class="ico warn">${ic('alert')}</span>
+        <div class="grow"><h2>Fordelene er ikke lastet</h2><small>Fordelskatalogen ble ikke funnet i databasen.</small></div></div>
+      <div class="actions"><button class="btn secondary" data-act="reloadCat">Prøv igjen</button></div></div>` : ''}
 
     <div class="card hero">
       ${state.agreements.length ? `
@@ -478,6 +490,16 @@ VIEWS.hjem = function () {
       ${warn.map((w) => `<a class="li" href="${w.href}"><span class="ico ${w.info ? '' : 'warn'}">${ic(w.i)}</span>
         <span class="grow"><b>${h(w.title)}</b><small>${h(w.text)}</small></span>${ic('chevR', 18).replace('class="ic"', 'class="ic chev"')}</a>`).join('')}</div>` : ''}
 
+    ${memberOrgs.length && benefits.length ? `<div class="sec"><h2>Fordeler dere har</h2><a href="#fordeler">Se alle ${benefits.length}</a></div>
+      <div class="list">${memberOrgs.map((o) => {
+        const cnt = benefits.filter((b) => b.orgId === o.id).length;
+        return `<button class="li" data-act="seeOrg" data-id="${o.id}"><span class="ico">${ic('idcard')}</span>
+          <span class="grow"><b>${h(o.name)}</b><small>${h(memberNames(o.id).join(' og ') || 'Medlem')}</small></span>
+          <span class="end"><b>${cnt}</b><small>fordeler</small></span>${chev()}</button>`;
+      }).join('')}</div>
+      ${highlights.length ? `<div class="sec"><h2>${rel.size ? 'Verdt å sjekke for dere' : 'Verdt å vite'}</h2></div>
+        <div class="list">${highlights.map(benefitRow).join('')}</div>` : ''}` : ''}
+
     ${packs.length ? `<div class="sec"><h2>Fyll ut oversikten</h2><span>${4 - packs.length} av 4</span></div><div class="list">
       ${packs.map(([k, p]) => `<a class="li" href="#pakke/${k}"><span class="ico">${ic(p.i)}</span>
         <span class="grow"><b>${p.n}</b><small>${k === 'kontingent' ? 'Hva koster medlemskapene?' : 'Hvilke har dere? Ca. 1 minutt'}</small></span>${chev()}</a>`).join('')}</div>` : ''}
@@ -498,6 +520,8 @@ VIEWS.hjem = function () {
     </div>
   `;
   ui.acts.search = () => { ui.focusSearch = true; location.hash = '#fordeler'; };
+  ui.acts.seeOrg = (el) => { ui.org = el.dataset.id; ui.filter = 'alle'; ui.q = ''; location.hash = '#fordeler'; };
+  ui.acts.reloadCat = async () => { await refreshCatalog(); if (!CATALOG.orgs.length) toast('Fant fortsatt ikke fordelene'); else VIEWS.hjem(); };
   ui.acts.dismiss = (el) => {
     const ag = state.agreements.find((a) => a.id === el.dataset.ag);
     (ag.dismissed ||= []).push(el.dataset.key); save(); VIEWS.hjem();
@@ -539,6 +563,7 @@ VIEWS.fordeler = function () {
       : `<div class="empty"><div class="ico lg">${ic(ui.filter === 'fav' ? 'star' : 'search', 26)}</div>${
           ui.filter === 'fav' ? 'Ingen favoritter ennå. Trykk på stjernen på en fordel.' :
           ui.filter === 'rel' ? 'Legg inn avtaler, så vises fordelene som passer dere her.' :
+          !CATALOG.orgs.length ? 'Fordelskatalogen er ikke lastet.<br><button class="btn secondary small" data-act="reloadCat" style="margin-top:12px">Prøv igjen</button>' :
           state.memberships.length ? 'Ingen treff.' : 'Legg inn medlemskap for å se fordeler.'}</div>`;
   };
   const inp = document.getElementById('q');
@@ -546,6 +571,7 @@ VIEWS.fordeler = function () {
   if (ui.focusSearch) { ui.focusSearch = false; setTimeout(() => inp.focus(), 50); }
   ui.acts.filter = (el) => { ui.filter = el.dataset.k; VIEWS.fordeler(); };
   ui.acts.org = (el) => { ui.org = el.dataset.k; VIEWS.fordeler(); };
+  ui.acts.reloadCat = async () => { await refreshCatalog(); if (!CATALOG.orgs.length) toast('Fant fortsatt ikke fordelene'); else VIEWS.fordeler(); };
   renderList();
 };
 
@@ -1144,6 +1170,7 @@ VIEWS.start = function () {
     $view.innerHTML = `${top}
       <h1 class="q">Hvem er medlem hvor?</h1>
       <p class="hint">Flere foreninger og kundeklubber kan legges til senere.</p>
+      ${!CATALOG.orgs.length ? '<div class="card" style="border:1px solid var(--warn)"><p>Fordelskatalogen er ikke lastet, så foreningene vises ikke. Du kan fullføre nå og velge medlemskap senere under Medlemskap.</p></div>' : ''}
       <form id="obForm">
         ${orgs.map((o) => `<div class="card" style="padding:6px 16px"><h2 style="margin:10px 0 0">${h(o.name)}</h2>
           ${state.people.map((p) => `<label class="check"><input type="checkbox" name="${o.id}" value="${p.id}" ${membership(o.id)?.personIds.includes(p.id) ? 'checked' : ''}><span>${h(p.name)}</span></label>`).join('')}
