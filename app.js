@@ -180,6 +180,34 @@ const CATALOG_KEY = 'vf-catalog';
 const EMPTY_CATALOG = { updated: null, orgs: [] };
 let CATALOG = (() => { try { return JSON.parse(localStorage.getItem(CATALOG_KEY)) || EMPTY_CATALOG; } catch { return EMPTY_CATALOG; } })();
 
+/**
+ * Foreninger som ble lagt inn for hånd (f.eks. mens katalogen manglet) kobles til
+ * katalogens forening med samme navn, så fordelene deres vises. Returnerer true ved endring.
+ */
+function linkCustomOrgs() {
+  const key = (s) => norm(s).replace(/[^a-z0-9æøå]/g, '');
+  let changed = false;
+  for (const c of [...state.customOrgs]) {
+    const a = key(c.name);
+    if (!a) continue;
+    const org = CATALOG.orgs.find((o) => { const b = key(o.name); return a === o.id || a === b || a.includes(b) || b.includes(a) || a.includes(b.replace(/et$/, '')); });
+    if (!org) continue;
+    const mine = state.memberships.find((m) => m.orgId === c.id);
+    const theirs = state.memberships.find((m) => m.orgId === org.id);
+    if (mine && theirs) {
+      theirs.personIds = [...new Set([...(theirs.personIds || []), ...(mine.personIds || [])])];
+      if (theirs.fee == null) theirs.fee = mine.fee;
+      theirs.memberNos = { ...(mine.memberNos || {}), ...(theirs.memberNos || {}) };
+      state.memberships = state.memberships.filter((m) => m !== mine);
+    } else if (mine) mine.orgId = org.id;
+    for (const b of state.customBenefits) if (b.orgId === c.id) b.orgId = org.id;
+    state.customOrgs = state.customOrgs.filter((o) => o !== c);
+    changed = true;
+  }
+  if (changed) save();
+  return changed;
+}
+
 async function refreshCatalog() {
   try {
     const row = await Sync.fetchCatalog();
@@ -187,7 +215,8 @@ async function refreshCatalog() {
     const changed = JSON.stringify(row.data) !== JSON.stringify(CATALOG);
     CATALOG = row.data;
     localStorage.setItem(CATALOG_KEY, JSON.stringify(CATALOG));
-    if (changed) refreshFromRemote();
+    const linked = linkCustomOrgs();
+    if (changed || linked) refreshFromRemote();
     return null;
   } catch (e) { return e?.message || 'Ukjent feil'; /* beholder katalogen som er lagret på enheten */ }
 }
@@ -445,7 +474,7 @@ VIEWS.hjem = function () {
   const packs = Object.entries(PACKS).filter(([k]) => !state.packsDone[k]);
   const n = names();
   const benefits = availableBenefits();
-  const memberOrgs = state.memberships.map((m) => orgById(m.orgId)).filter(Boolean);
+  const memberOrgs = state.memberships.map((m) => orgById(m.orgId)).filter((o) => o && benefits.some((b) => b.orgId === o.id));
   const rel = relevantBenefitIds();
   // Fordeler med konkrete tall (prosent, kroner, øre) – de som passer avtalene deres først
   const highlights = benefits.filter((b) => /\d/.test(b.value))
@@ -1296,5 +1325,6 @@ Sync.init({
     if (s.state === 'loggedOut' && !/^#konto/.test(location.hash)) { clearCatalog(); location.hash = '#konto'; }
   }
 });
+if (CATALOG.orgs.length) linkCustomOrgs();
 route();
 if (Sync.user && Sync.household) refreshCatalog();
